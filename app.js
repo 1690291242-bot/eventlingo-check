@@ -18,10 +18,16 @@
     var i = quote.indexOf(needle);
     return esc(quote.slice(0, i)) + '<mark>' + esc(needle) + '</mark>' + esc(quote.slice(i + needle.length));
   }
+  var toastTimer = null;
+  function hideToast() {
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    toastEl.classList.remove('show');
+  }
   function toast(msg) {
+    hideToast();
     toastEl.textContent = msg;
     toastEl.classList.add('show');
-    setTimeout(function () { toastEl.classList.remove('show'); }, 2600);
+    toastTimer = setTimeout(hideToast, 2600);
   }
 
   function render() {
@@ -115,6 +121,7 @@
       enInput.value = demo.en;
       zhInput.value = demo.zh;
       dismissed.clear();
+      hideToast();
       runCheck();
     });
     tabsEl.appendChild(b);

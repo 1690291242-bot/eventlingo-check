@@ -24,9 +24,18 @@
     if (!needle) return '';
     var i = text.indexOf(needle);
     if (i < 0) return needle;
-    var start = Math.max(text.lastIndexOf('.', i), text.lastIndexOf('。', i), text.lastIndexOf('\n', i)) + 1;
-    var ends = [text.indexOf('.', i), text.indexOf('。', i), text.indexOf('\n', i)].filter(function (x) { return x >= 0; });
-    var end = ends.length ? Math.min.apply(null, ends) + 1 : text.length;
+    // Sentence boundary: 。/newline, or '.' that is not a decimal point
+    // (so "£3.50 booking fee" is not truncated to "£3.").
+    function isBoundary(j) {
+      var c = text[j];
+      if (c === '。' || c === '\n') return true;
+      if (c !== '.') return false;
+      return !(/\d/.test(text[j - 1] || '') && /\d/.test(text[j + 1] || ''));
+    }
+    var start = 0;
+    for (var a = i - 1; a >= 0; a--) { if (isBoundary(a)) { start = a + 1; break; } }
+    var end = text.length;
+    for (var b = i; b < text.length; b++) { if (isBoundary(b)) { end = b + 1; break; } }
     return text.slice(start, end).trim();
   }
   function normTime(h, m) {
@@ -35,16 +44,19 @@
   }
 
   /* ---------- 1. Labeled times: doors / start / check-in ---------- */
+  // A label binds only to the time immediately next to it: the gap may hold
+  // "at/from/is/opens" and punctuation, but never a comma or another clause,
+  // so "Doors open 16:30, kickoff 18:00" cannot cross-bind.
   var EN_LABELS = [
     { key: 'doors', zh: '开门/入场', enName: 'Doors open',
-      en: /\b(doors?(?:\s+open)?|entry|admission)\b[^0-9]{0,20}?(\d{1,2})[:.](\d{2})\s*(am|pm)?/i,
-      enAfter: /(\d{1,2})[:.](\d{2})\s*(am|pm)?[^.]{0,20}?\b(doors?(?:\s+open)?|entry|admission)\b/i },
+      en: /\b(doors?(?:\s+open)?|entry|admission)(?:\s+(?:at|from|is|opens?))?\s*[:\-–—]?\s*(\d{1,2})[:.](\d{2})\s*(am|pm)?/i,
+      enAfter: /(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*[:\-–—]?\s*\b(doors?(?:\s+open)?|entry|admission)\b/i },
     { key: 'start', zh: '开赛/开始', enName: 'Match starts',
-      en: /\b(match|game|show|event|kick-?off|performance)?\s*(starts?|begins?|start\s*time)\b[^0-9]{0,20}?(\d{1,2})[:.](\d{2})\s*(am|pm)?/i,
-      enAfter: /(\d{1,2})[:.](\d{2})\s*(am|pm)?[^.]{0,20}?\b(starts?|begins?|kick-?off)\b/i },
+      en: /\b(kick-?off|(?:match|game|show|event|performance)\s+(?:starts?|begins?)|starts?|begins?|start\s*time)(?:\s+(?:at|is))?\s*[:\-–—]?\s*(\d{1,2})[:.](\d{2})\s*(am|pm)?/i,
+      enAfter: /(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*[:\-–—]?\s*\b(starts?|begins?|kick-?off)\b/i },
     { key: 'checkin', zh: '签到/检票', enName: 'Check-in',
-      en: /\b(check-?in|registration|ticket\s*check)\b[^0-9]{0,20}?(\d{1,2})[:.](\d{2})\s*(am|pm)?/i,
-      enAfter: /(\d{1,2})[:.](\d{2})\s*(am|pm)?[^.]{0,20}?\b(check-?in|registration)\b/i }
+      en: /\b(check-?in|registration|ticket\s*check)(?:\s+(?:at|from|is|opens?))?\s*[:\-–—]?\s*(\d{1,2})[:.](\d{2})\s*(am|pm)?/i,
+      enAfter: /(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*[:\-–—]?\s*\b(check-?in|registration)\b/i }
   ];
   var ZH_LABELS = {
     doors: /(开门|入场|进场|开放入场)/,
@@ -81,7 +93,9 @@
     var re = /(\d{1,2})[:：](\d{2})\s*([^\d，。；;、\n]{0,8})/g, m;
     while ((m = re.exec(zh)) !== null) {
       var tail = m[3] || '';
-      var head = zh.slice(Math.max(0, m.index - 8), m.index);
+      // Only the clause fragment immediately before the time counts, so
+      // "17:30 开门，18:00 开赛" does not also bind 18:00 to 开门.
+      var head = zh.slice(Math.max(0, m.index - 8), m.index).split(/[，。；;、\n\d:：]/).pop();
       Object.keys(ZH_LABELS).forEach(function (key) {
         if (ZH_LABELS[key].test(tail) || ZH_LABELS[key].test(head)) {
           (out[key] = out[key] || []).push({
@@ -104,6 +118,9 @@
       if (same && same.time !== e.time) {
         // Is the ZH time actually another EN label's time? Name the confusion.
         var other = EN_LABELS.filter(function (x) { return x.key !== L.key && enT[x.key] && enT[x.key].time === same.time; })[0];
+        // If the other action is missing in ZH entirely, the conflation
+        // issue for that action already covers this — don't report twice.
+        if (other && !(zhT[other.key] || []).length) return;
         issues.push(issue({
           id: 'time-' + L.key, category: '时间与动作', severity: 'high',
           title: L.zh + '时间写错',
@@ -239,8 +256,18 @@
   function checkPrice(en, zh, issues) {
     var amounts = enAmounts(en);
     if (!amounts.length) return;
-    var fee = amounts.filter(function (a) { return /booking fee|service fee|handling fee/i.test(a.context) || /booking fee|service fee/i.test(en.slice(Math.max(0, a.index - 30), a.index)); })[0]
-      || amounts.filter(function (a, i) { return i > 0 && /fee/i.test(en.slice(Math.max(0, a.index - 40), a.index + 40)); })[0];
+    // The fee is the amount the fee label attaches to directly:
+    // "£3.50 booking fee" (label right after) or "booking fee: £3.50"
+    // (label right before). Scanning a wide window mislabels the ticket
+    // price in "£25 + £3.50 booking fee" as the fee.
+    function isFeeAmount(a) {
+      var after = en.slice(a.index + a.raw.length, a.index + a.raw.length + 24);
+      if (/^\s*(?:booking|service|handling)?\s*fee\b/i.test(after)) return true;
+      var before = en.slice(Math.max(0, a.index - 30), a.index);
+      return /(?:booking|service|handling)\s*fee\s*[:\-–—]?\s*$/i.test(before) ||
+             /\bfee\s*[:\-–—]\s*$/i.test(before);
+    }
+    var fee = amounts.filter(isFeeAmount)[0];
     var main = amounts.filter(function (a) { return a !== fee; })[0] || amounts[0];
     var zhA = zhAmounts(zh);
 
@@ -266,7 +293,14 @@
     }
 
     if (fee) {
-      var feeInZh = zhA.filter(function (z) { return z.amount === fee.amount && z !== mainInZh; })[0];
+      // Fee amount must sit next to 手续费/服务费 in ZH, not merely exist
+      // somewhere (a swapped "另加25手续费，门票3.5" must not pass).
+      var feeInZh = zhA.filter(function (z) {
+        if (z.amount !== fee.amount || z === mainInZh) return false;
+        var beforeFrag = zh.slice(Math.max(0, z.index - 10), z.index).split(/[，。；;\n]/).pop();
+        var afterFrag = zh.slice(z.index + z.raw.length, z.index + z.raw.length + 10).split(/[，。；;\n]/)[0];
+        return /(手续费|服务费)/.test(beforeFrag) || /(手续费|服务费)/.test(afterFrag);
+      })[0];
       var feeWord = /(手续费|服务费|booking fee)/i.test(zh);
       if (!feeInZh || !feeWord) {
         var total = main.amount + fee.amount;

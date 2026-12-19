@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EventLingo Check · 双语活动页校对器</title>
+<meta name="description" content="Catch the translation errors that send fans to the wrong place at the wrong time: doors vs start, hidden fees, age limits, no re-entry, refunds.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">✓</div>
+    <div>
+      <h1>EventLingo Check</h1>
+      <p>双语活动页校对器 · EN → ZH event-page proofreader</p>
+    </div>
+  </div>
+  <button id="exportBtn" class="btn btn-ghost" type="button">Export Report (Markdown)</button>
+</header>
+
+<main>
+  <section class="hero">
+    <p class="hero-line">“18:30 开门”译成“18:30 开赛”，粉丝就会错过开场。</p>
+    <p class="hero-sub">粘贴英文活动公告和中文译稿，一键比对五类高危信息：日期星期、时间动作、票价手续费、年龄入场、场馆退改。每条问题都带原文证据和一键修正。</p>
+    <div class="demo-tabs" id="demoTabs" role="tablist" aria-label="内置演示"></div>
+  </section>
+
+  <section class="panes">
+    <div class="pane">
+      <label for="enInput">Source EN · 英文原文</label>
+      <textarea id="enInput" rows="9" spellcheck="false" placeholder="Paste the English event announcement…"></textarea>
+    </div>
+    <div class="pane">
+      <label for="zhInput">Target ZH · 中文译稿</label>
+      <textarea id="zhInput" rows="9" spellcheck="false" placeholder="粘贴中文译稿…"></textarea>
+    </div>
+  </section>
+
+  <div class="actions">
+    <button id="checkBtn" class="btn btn-primary" type="button">开始校对 / Check</button>
+    <span id="summary" class="summary" role="status" aria-live="polite"></span>
+  </div>
+
+  <section id="results" class="results" aria-label="校对结果"></section>
+
+  <footer>
+    <p>纯前端运行，不上传你的文本。规则引擎覆盖日期/星期、开门·开赛·签到、票价/币种/手续费/税、年龄/证件/禁带/二次入场、邮编/退改。</p>
+    <p class="muted">Built for GenHacks · AI Tools Used: Meta Muse</p>
+  </footer>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="demos.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
